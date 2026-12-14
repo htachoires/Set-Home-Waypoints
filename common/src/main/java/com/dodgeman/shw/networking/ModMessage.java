@@ -2,9 +2,7 @@ package com.dodgeman.shw.networking;
 
 import com.dodgeman.shw.client.commands.HomeCommand;
 import com.dodgeman.shw.networking.packet.GoHomeC2SPacket;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.architectury.networking.NetworkManager;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -29,11 +27,8 @@ public class ModMessage {
             MinecraftServer server = player.level().getServer();
             if (server == null) return;
 
-            try {
-                server.getCommands().getDispatcher().execute(HomeCommand.COMMAND_NAME, player.createCommandSourceStack());
-            } catch (CommandSyntaxException e) {
-                player.sendSystemMessage(Component.literal("An error occurred, sorry"));
-            }
+            // MC 26.4 removed Commands#getDispatcher; performPrefixedCommand reports errors to the player itself.
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), HomeCommand.COMMAND_NAME);
         });
     }
 

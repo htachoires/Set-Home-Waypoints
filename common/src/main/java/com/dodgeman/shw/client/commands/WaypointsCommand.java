@@ -17,8 +17,11 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -115,7 +118,7 @@ public class WaypointsCommand {
                         .executes(WaypointsCommand::showConfiguration)
                         .then(Commands
                                 .literal(COMMAND_COOLDOWN_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
                                         .argument(ARG_NAME_FOR_COOLDOWN, IntegerArgumentType.integer(0))
                                         .executes(WaypointsCommand::configureCooldown)
@@ -123,7 +126,7 @@ public class WaypointsCommand {
                         )
                         .then(Commands
                                 .literal(COMMAND_DIMENSIONAL_TRAVEL_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
                                         .argument(ARG_NAME_FOR_DIMENSIONAL_TRAVEL, BoolArgumentType.bool())
                                         .executes(WaypointsCommand::configureDimensionalTravel)
@@ -131,7 +134,7 @@ public class WaypointsCommand {
                         )
                         .then(Commands
                                 .literal(COMMAND_MAX_WAYPOINTS_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
                                         .argument(ARG_NAME_FOR_MAX_WAYPOINTS, IntegerArgumentType.integer(1, 10))
                                         .executes(WaypointsCommand::configureMaxNbOfWaypoints)
@@ -142,15 +145,20 @@ public class WaypointsCommand {
     }
 
     public static SuggestionProvider<CommandSourceStack> getWaypointsNameSuggestion() {
-        return (context, builder) -> SharedSuggestionProvider
-                .suggest(new SetHomeWaypointsSavedDataFactory()
-                                .createAndLoad(context.getSource().getServer())
-                                .getPlayerHomeAndWaypoints(context.getSource().getPlayerOrException().getUUID())
-                                .getWaypointsName()
-                                .stream()
-                                .map(ValueObject::value),
-                        builder
-                );
+        // MC 26.4: custom suggestions must be registered through SuggestionProviders so they
+        // survive command-tree serialization; serverOnly makes the client ask the server.
+        return SuggestionProviders.serverOnly((server, context, builder) -> {
+            Entity entity = context.getSource().entity();
+            if (entity == null) return builder.buildFuture();
+            return SuggestionContext.suggest(new SetHomeWaypointsSavedDataFactory()
+                            .createAndLoad(server)
+                            .getPlayerHomeAndWaypoints(entity.getUUID())
+                            .getWaypointsName()
+                            .stream()
+                            .map(ValueObject::value),
+                    builder
+            );
+        });
     }
 
     public static int setWaypoint(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
