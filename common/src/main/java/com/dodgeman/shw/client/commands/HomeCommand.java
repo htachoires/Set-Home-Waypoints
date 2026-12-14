@@ -7,12 +7,13 @@ import com.dodgeman.shw.saveddata.SetHomeWaypointsSavedDataFactory;
 import com.dodgeman.shw.saveddata.models.PlayerHomeAndWaypoints;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.*;
@@ -38,24 +39,23 @@ public class HomeCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands
                 .literal(COMMAND_NAME)
-                .requires(CommandSourceStack::isPlayer)
                 .executes(HomeCommand::goHome)
                 .then(Commands
                         .literal(COMMAND_CONFIG_NAME)
                         .executes(HomeCommand::showConfiguration)
                         .then(Commands
                                 .literal(COMMAND_COOLDOWN_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
-                                        .argument(ARG_NAME_FOR_COOLDOWN, IntegerArgumentType.integer(0))
+                                        .argument(ARG_NAME_FOR_COOLDOWN, IntegerArgument.integer(0))
                                         .executes(HomeCommand::configureCooldown)
                                 )
                         )
                         .then(Commands
                                 .literal(COMMAND_DIMENSIONAL_TRAVEL_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
-                                        .argument(ARG_NAME_FOR_DIMENSIONAL_TRAVEL, BoolArgumentType.bool())
+                                        .argument(ARG_NAME_FOR_DIMENSIONAL_TRAVEL, BooleanArgument.bool())
                                         .executes(HomeCommand::configureDimensionalTravel)
                                 )
                         )
@@ -110,7 +110,7 @@ public class HomeCommand {
     }
 
     private static int configureCooldown(CommandContext<CommandSourceStack> context) {
-        int cooldownValue = IntegerArgumentType.getInteger(context, ARG_NAME_FOR_COOLDOWN);
+        int cooldownValue = IntegerArgument.getInteger(context, ARG_NAME_FOR_COOLDOWN);
 
         ShwConfigWrapper.setHomeCooldown(cooldownValue);
 
@@ -122,7 +122,7 @@ public class HomeCommand {
     }
 
     private static int configureDimensionalTravel(CommandContext<CommandSourceStack> context) {
-        boolean dimensionalTravel = BoolArgumentType.getBool(context, ARG_NAME_FOR_DIMENSIONAL_TRAVEL);
+        boolean dimensionalTravel = BooleanArgument.getBool(context, ARG_NAME_FOR_DIMENSIONAL_TRAVEL);
 
         ShwConfigWrapper.setAllowDimensionalTravelForHome(dimensionalTravel);
 

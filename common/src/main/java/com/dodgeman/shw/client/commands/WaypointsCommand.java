@@ -9,16 +9,19 @@ import com.dodgeman.shw.saveddata.models.Waypoint;
 import com.dodgeman.shw.saveddata.models.WaypointName;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -64,18 +67,17 @@ public class WaypointsCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands
                 .literal(COMMAND_NAME)
-                .requires(CommandSourceStack::isPlayer)
                 .then(Commands
                         .literal(COMMAND_SET_NAME)
                         .then(Commands
-                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgumentType.word())
+                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgument.word())
                                 .executes(WaypointsCommand::setWaypoint)
                         )
                 )
                 .then(Commands
                         .literal(COMMAND_USE_NAME)
                         .then(Commands
-                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgumentType.word())
+                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgument.word())
                                 .suggests(getWaypointsNameSuggestion())
                                 .executes(WaypointsCommand::useWaypoint)
                         )
@@ -83,7 +85,7 @@ public class WaypointsCommand {
                 .then(Commands
                         .literal(COMMAND_UPDATE_NAME)
                         .then(Commands
-                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgumentType.word())
+                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgument.word())
                                 .suggests(getWaypointsNameSuggestion())
                                 .executes(WaypointsCommand::updateWaypoint)
                         )
@@ -95,7 +97,7 @@ public class WaypointsCommand {
                 .then(Commands
                         .literal(COMMAND_REMOVE_NAME)
                         .then(Commands
-                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgumentType.word())
+                                .argument(ARG_NAME_FOR_WAYPOINT_NAME, StringArgument.word())
                                 .suggests(getWaypointsNameSuggestion())
                                 .executes(WaypointsCommand::removeWaypoint)
                         )
@@ -103,37 +105,35 @@ public class WaypointsCommand {
                 .then(Commands
                         .literal(COMMAND_CLEAR_NAME)
                         .executes(WaypointsCommand::clearWaypoints)
-                        .requires(CommandSourceStack::isPlayer)
                 )
                 .then(Commands
                         .literal(COMMAND_UNDO_NAME)
                         .executes(WaypointsCommand::undoDeletedWaypoint)
-                        .requires(CommandSourceStack::isPlayer)
                 )
                 .then(Commands
                         .literal(COMMAND_CONFIG_NAME)
                         .executes(WaypointsCommand::showConfiguration)
                         .then(Commands
                                 .literal(COMMAND_COOLDOWN_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
-                                        .argument(ARG_NAME_FOR_COOLDOWN, IntegerArgumentType.integer(0))
+                                        .argument(ARG_NAME_FOR_COOLDOWN, IntegerArgument.integer(0))
                                         .executes(WaypointsCommand::configureCooldown)
                                 )
                         )
                         .then(Commands
                                 .literal(COMMAND_DIMENSIONAL_TRAVEL_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
-                                        .argument(ARG_NAME_FOR_DIMENSIONAL_TRAVEL, BoolArgumentType.bool())
+                                        .argument(ARG_NAME_FOR_DIMENSIONAL_TRAVEL, BooleanArgument.bool())
                                         .executes(WaypointsCommand::configureDimensionalTravel)
                                 )
                         )
                         .then(Commands
                                 .literal(COMMAND_MAX_WAYPOINTS_NAME)
-                                .requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_ADMINS))
                                 .then(Commands
-                                        .argument(ARG_NAME_FOR_MAX_WAYPOINTS, IntegerArgumentType.integer(1, 10))
+                                        .argument(ARG_NAME_FOR_MAX_WAYPOINTS, IntegerArgument.integer(1, 10))
                                         .executes(WaypointsCommand::configureMaxNbOfWaypoints)
                                 )
                         )
@@ -142,19 +142,24 @@ public class WaypointsCommand {
     }
 
     public static SuggestionProvider<CommandSourceStack> getWaypointsNameSuggestion() {
-        return (context, builder) -> SharedSuggestionProvider
-                .suggest(new SetHomeWaypointsSavedDataFactory()
-                                .createAndLoad(context.getSource().getServer())
-                                .getPlayerHomeAndWaypoints(context.getSource().getPlayerOrException().getUUID())
-                                .getWaypointsName()
-                                .stream()
-                                .map(ValueObject::value),
-                        builder
-                );
+        // MC 26.4: custom suggestions must be registered through SuggestionProviders so they
+        // survive command-tree serialization; serverOnly makes the client ask the server.
+        return SuggestionProviders.serverOnly((server, context, builder) -> {
+            Entity entity = context.getSource().entity();
+            if (entity == null) return builder.buildFuture();
+            return SuggestionContext.suggest(new SetHomeWaypointsSavedDataFactory()
+                            .createAndLoad(server)
+                            .getPlayerHomeAndWaypoints(entity.getUUID())
+                            .getWaypointsName()
+                            .stream()
+                            .map(ValueObject::value),
+                    builder
+            );
+        });
     }
 
     public static int setWaypoint(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        WaypointName waypointName = new WaypointName(StringArgumentType.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
+        WaypointName waypointName = new WaypointName(StringArgument.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
         ServerPlayer player = context.getSource().getPlayerOrException();
         SetHomeAndWaypointsSavedData savedData = new SetHomeWaypointsSavedDataFactory().createAndLoad(context.getSource().getServer());
         PlayerHomeAndWaypoints playerHomeAndWaypoints = savedData.getPlayerHomeAndWaypoints(player.getUUID());
@@ -202,7 +207,7 @@ public class WaypointsCommand {
     }
 
     public static int useWaypoint(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        WaypointName waypointName = new WaypointName(StringArgumentType.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
+        WaypointName waypointName = new WaypointName(StringArgument.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
         ServerPlayer player = context.getSource().getPlayerOrException();
         SetHomeAndWaypointsSavedData savedData = new SetHomeWaypointsSavedDataFactory().createAndLoad(context.getSource().getServer());
         PlayerHomeAndWaypoints playerHomeAndWaypoints = savedData.getPlayerHomeAndWaypoints(player.getUUID());
@@ -252,7 +257,7 @@ public class WaypointsCommand {
     }
 
     public static int updateWaypoint(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        WaypointName waypointName = new WaypointName(StringArgumentType.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
+        WaypointName waypointName = new WaypointName(StringArgument.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
         ServerPlayer player = context.getSource().getPlayerOrException();
         SetHomeAndWaypointsSavedData savedData = new SetHomeWaypointsSavedDataFactory().createAndLoad(context.getSource().getServer());
         PlayerHomeAndWaypoints playerHomeAndWaypoints = savedData.getPlayerHomeAndWaypoints(player.getUUID());
@@ -310,7 +315,7 @@ public class WaypointsCommand {
     }
 
     public static int removeWaypoint(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        WaypointName waypointName = new WaypointName(StringArgumentType.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
+        WaypointName waypointName = new WaypointName(StringArgument.getString(context, ARG_NAME_FOR_WAYPOINT_NAME));
         ServerPlayer player = context.getSource().getPlayerOrException();
         SetHomeAndWaypointsSavedData savedData = new SetHomeWaypointsSavedDataFactory().createAndLoad(context.getSource().getServer());
         PlayerHomeAndWaypoints playerHomeAndWaypoints = savedData.getPlayerHomeAndWaypoints(player.getUUID());
@@ -384,7 +389,7 @@ public class WaypointsCommand {
     }
 
     public static int configureCooldown(CommandContext<CommandSourceStack> context) {
-        int cooldownValue = IntegerArgumentType.getInteger(context, ARG_NAME_FOR_COOLDOWN);
+        int cooldownValue = IntegerArgument.getInteger(context, ARG_NAME_FOR_COOLDOWN);
 
         ShwConfigWrapper.setWaypointsCooldown(cooldownValue);
 
@@ -396,7 +401,7 @@ public class WaypointsCommand {
     }
 
     public static int configureDimensionalTravel(CommandContext<CommandSourceStack> context) {
-        boolean dimensionalTravel = BoolArgumentType.getBool(context, ARG_NAME_FOR_DIMENSIONAL_TRAVEL);
+        boolean dimensionalTravel = BooleanArgument.getBool(context, ARG_NAME_FOR_DIMENSIONAL_TRAVEL);
 
         ShwConfigWrapper.setAllowDimensionalTravelForWaypoints(dimensionalTravel);
 
@@ -408,7 +413,7 @@ public class WaypointsCommand {
     }
 
     public static int configureMaxNbOfWaypoints(CommandContext<CommandSourceStack> context) {
-        int maxNbOfWaypoints = IntegerArgumentType.getInteger(context, ARG_NAME_FOR_MAX_WAYPOINTS);
+        int maxNbOfWaypoints = IntegerArgument.getInteger(context, ARG_NAME_FOR_MAX_WAYPOINTS);
 
         ShwConfigWrapper.setMaxNbOfWaypoints(maxNbOfWaypoints);
 
