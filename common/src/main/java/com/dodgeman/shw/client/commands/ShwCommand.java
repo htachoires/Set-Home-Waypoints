@@ -16,7 +16,6 @@ public class ShwCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands
                 .literal(COMMAND_NAME)
-                .requires(CommandSourceStack::isPlayer)
                 .executes(ShwCommand::showHelp));
     }
 
